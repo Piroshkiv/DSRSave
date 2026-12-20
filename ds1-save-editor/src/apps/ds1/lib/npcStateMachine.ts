@@ -276,6 +276,22 @@ export class NpcStateMachineEngine {
     return npc;
   }
 
+  /** Read one EventFlag (or "raw:" key) directly -- for one-off UI controls
+   * that aren't a schema axis (e.g. Gwyndolin's Darkmoon-covenant lock). */
+  getFlag(character: Character, key: string | number): number {
+    const p1 = character.findPattern1();
+    if (p1 === -1) throw new NpcStateMachineError('pattern1 not found.');
+    const [off, bit] = resolveAddr(new FlagAddr(this.schema, p1), p1, String(key));
+    return getBit(character, off, bit);
+  }
+
+  /** Write a {flagId: 0|1} dict directly -- counterpart of getFlag(). */
+  setFlagValues(character: Character, dict: Record<string, number>): void {
+    const p1 = character.findPattern1();
+    if (p1 === -1) throw new NpcStateMachineError('pattern1 not found.');
+    this.setFlags(new FlagAddr(this.schema, p1), p1, character, dict);
+  }
+
   private setFlags(fa: FlagAddr, p1: number, c: Character, dict: Record<string, number>): void {
     for (const [key, val] of Object.entries(dict)) {
       const [off, bit] = resolveAddr(fa, p1, key);

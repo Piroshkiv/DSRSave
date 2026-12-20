@@ -46,13 +46,13 @@ function prettyId(id: string): string {
   return suffix ? `${base} ${suffix}` : base;
 }
 
-/** Every multi-state axis here (alive/dead, hostile/calm, covenant
- * locked/unlocked) is a real circular linked list: buildCycle() wires each
+/** Every multi-state axis here (alive/dead, hostile/calm)
+ * is a real circular linked list: buildCycle() wires each
  * node's `next` to the actual sibling node object, not a second lookup by
  * id, so an axis that ever grows a 3rd state is just a longer defs array and
  * one more `.next` hop -- no redesign. Alive/dead is the one axis still
  * rendered as a single click-to-advance button (ds3-slot-status style);
- * hostile/calm and the covenant lock walk the SAME list via cycleOptions()
+ * hostile/calm walks the SAME list via cycleOptions()
  * into a <select> of states plus a "Go" button, same pattern as the
  * quest-stage picker. */
 interface CycleNode {
@@ -88,12 +88,14 @@ const HOSTILE_CYCLE = buildCycle([
   { id: 'hostile', label: 'Aggressive' },
 ]);
 
-/** Gwyndolin-only: killing him normally locks Blade of the Darkmoon out of
- * the covenant menu. This is a direct read/write of the covenant-available
- * bit (Character.isCovenantAvailable/setCovenantAvailable), not an
- * EventFlag, so unlike alive/hostile it's never "undetected" -- it always
- * reads a real true/false. 'locked' is the node a freshly-killed Gwyndolin
- * would be in, matching vanilla behaviour. */
+
+/** Gwyndolin-only, shown while he's dead: Blade of the Darkmoon's
+ * availability in DSR's bonfire covenant menu. Mirrors the game's own check
+ * (DarkSoulsRemastered.exe 0x1404d7d90, "covenant available" case, covenant
+ * 8): covenant-available bit (Character.isCovenantAvailable) AND flag 1242 ==
+ * 0 AND flag 743 == 0. 1242 is only his Template-A death marker -- he stays
+ * physically dead via 11510900/11510523 (the alive axis detects on those),
+ * so clearing 1242 here unlocks the covenant without reviving him. */
 const COVENANT_CYCLE = buildCycle([
   { id: 'locked', label: 'Covenant Not Available' },
   { id: 'unlocked', label: 'Covenant Available' },
@@ -225,18 +227,27 @@ export const StateMachineEntityTab: React.FC<Props> = ({ character, onCharacterU
           })()}
           {id === 'gwyndolin' && isDead && (() => {
             const options = cycleOptions(COVENANT_CYCLE, 'locked');
-            const detected = character.isCovenantAvailable(Covenant.DarkmoonBlade) ? 'unlocked' : 'locked';
+            const detected =
+              character.isCovenantAvailable(Covenant.DarkmoonBlade)
+              && engine.getFlag(character, 1242) === 0
+              && engine.getFlag(character, 743) === 0
+                ? 'unlocked' : 'locked';
             const picked = covenantPicker[id] ?? detected;
             return (
               <select
                 className="sm-cycle-select"
                 value={picked}
-                title="Killing Gwyndolin normally locks Blade of the Darkmoon out of the covenant menu — this flag controls that lock directly."
+                title="Blade of the Darkmoon in the bonfire covenant menu. The game requires the covenant-available bit AND flags 1242/743 off; he stays dead either way."
                 onChange={e => {
                   const next = e.target.value;
                   setCovenantPicker(prev => ({ ...prev, [id]: next }));
                   withErrorHandling(() => {
-                    character.setCovenantAvailable(Covenant.DarkmoonBlade, next === 'unlocked');
+                    if (next === 'unlocked') {
+                      character.setCovenantAvailable(Covenant.DarkmoonBlade, true);
+                      engine.setFlagValues(character, { '1242': 0, '743': 0 });
+                    } else {
+                      engine.setFlagValues(character, { '1242': 1 });
+                    }
                   });
                 }}
               >
